@@ -1,0 +1,37 @@
+[
+  {
+    "id": "1000",
+    "name": "Luke Skywalker",
+    "friend_ids": ["1002", "1003", "2000", "2001"],
+    "appears_in": ["NEW_HOPE", "EMPIRE", "JEDI"],
+    "home_planet": "Tatooine"
+  },
+  {
+    "id": "1001",
+    "name": "Darth Vader",
+    "friend_ids": ["1004"],
+    "appears_in": ["NEW_HOPE", "EMPIRE", "JEDI"],
+    "home_planet": "Tatooine"
+  },
+  {
+    "id": "1002",
+    "name": "Han Solo",
+    "friend_ids": ["1000", "1003", "2001"],
+    "appears_in": ["NEW_HOPE", "EMPIRE", "JEDI"],
+    "home_planet": null
+  },
+  {
+    "id": "1003",
+    "name": "Leia Organa",
+    "friend_ids": ["1000", "1002", "2000", "2001"],
+    "appears_in": ["NEW_HOPE", "EMPIRE", "JEDI"],
+    "home_planet": "Alderaan"
+  },
+  {
+    "id": "1004",
+    "name": "Wilhuff Tarkin",
+    "friend_ids": ["1001"],
+    "appears_in": ["NEW_HOPE"],
+    "home_planet": null
+  }
+]
