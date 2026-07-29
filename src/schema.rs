@@ -1,13 +1,20 @@
-//! GraphQL 层:类型定义 + resolver。
+//! GraphQL layer: type definitions + resolvers.
 //!
-//! 学习重点(与 FastFusion 的对照):
-//! - **每个字段都是一个 resolver**:`#[Object]` impl 里的每个 async fn 对应 schema 里的一个字段。
-//!   (fusion-graphql 的 resolvers/model/* 做的就是这件事,只是字段来自 UDM 模型、按需动态生成)
-//! - **interface 用 enum 建模**:GraphQL 的 `Character` interface 在 Rust 侧是一个枚举,
-//!   每个变体是一个实现该接口的对象类型 —— 与 UDM 的 interface model → implementors 同构。
-//! - **关联(friends)在 resolver 里解析**:存储层只有 friend_ids(外键),
-//!   resolver 从 `ctx` 取出 Store 再查 —— 对应 fusion-graphql 的 edge resolver。
-//! - 文档注释(///)会成为 GraphQL schema 里的 description,在 GraphiQL 的 Docs 面板可见。
+//! Key learning points (with their FastFusion counterparts):
+//! - **Every field is a resolver**: each async fn inside a `#[Object]` impl
+//!   corresponds to one field in the schema. (fusion-graphql's
+//!   resolvers/model/* do exactly this, except the fields come from UDM models
+//!   and are generated dynamically.)
+//! - **Interfaces are modeled as enums**: the GraphQL `Character` interface is
+//!   an enum on the Rust side, each variant being an object type that
+//!   implements the interface — isomorphic to UDM's interface model →
+//!   implementors.
+//! - **Associations (friends) are resolved inside resolvers**: the storage
+//!   layer only has friend_ids (foreign keys); the resolver pulls the Store
+//!   out of `ctx` and looks them up — the counterpart of fusion-graphql's edge
+//!   resolvers.
+//! - Doc comments (///) become GraphQL descriptions, visible in GraphiQL's
+//!   Docs panel.
 
 use async_graphql::{Context, EmptyMutation, EmptySubscription, ID, Interface, Object, Schema};
 
@@ -16,89 +23,102 @@ use crate::store::Store;
 
 pub type StarWarsSchema = Schema<QueryRoot, EmptyMutation, EmptySubscription>;
 
-/// 构建 Schema,并把 Store 注入为全局数据(resolver 里用 `ctx.data_unchecked::<Store>()` 取)。
-/// 对应 FastFusion:Schema 构建于 fusion-schema,session 数据挂在 FFSessionContext。
+/// Build the Schema and inject the Store as global data (resolvers fetch it
+/// with `ctx.data_unchecked::<Store>()`).
+/// FastFusion counterpart: the Schema is built in fusion-schema, and session
+/// data hangs off FFSessionContext.
 pub fn build_schema(store: Store) -> StarWarsSchema {
     Schema::build(QueryRoot, EmptyMutation, EmptySubscription)
         .data(store)
         .finish()
 }
 
-/// 人类角色(实现 Character interface)。
+/// A human character (implements the Character interface).
 ///
-/// 新类型包装存储记录:GraphQL 对象持有数据,字段如何暴露由下面的 `#[Object]` 决定。
+/// Newtype wrapping the storage record: the GraphQL object owns the data;
+/// which fields get exposed is decided by the `#[Object]` impl below.
 pub struct Human(HumanRecord);
 
 #[Object]
 impl Human {
-    /// 角色的唯一 ID
+    /// Unique ID of the character
     async fn id(&self) -> ID {
         ID(self.0.id.clone())
     }
 
-    /// 角色名字
+    /// Name of the character
     async fn name(&self) -> &str {
         &self.0.name
     }
 
-    /// 该角色的朋友们(跨 Human/Droid)
+    /// Friends of this character (across Human/Droid)
     async fn friends(&self, ctx: &Context<'_>) -> Vec<Character> {
         resolve_friends(ctx.data_unchecked::<Store>(), &self.0.friend_ids)
     }
 
-    /// 出现过的剧集
+    /// Episodes this character appears in
     async fn appears_in(&self) -> &[Episode] {
         &self.0.appears_in
     }
 
-    /// 母星(Human 特有字段)
+    /// Home planet (Human-specific field)
     async fn home_planet(&self) -> Option<&str> {
         self.0.home_planet.as_deref()
     }
 }
 
-/// 机器人角色(实现 Character interface)。
+/// A droid character (implements the Character interface).
 pub struct Droid(DroidRecord);
 
 #[Object]
 impl Droid {
-    /// 角色的唯一 ID
+    /// Unique ID of the character
     async fn id(&self) -> ID {
         ID(self.0.id.clone())
     }
 
-    /// 角色名字
+    /// Name of the character
     async fn name(&self) -> &str {
         &self.0.name
     }
 
-    /// 该角色的朋友们(跨 Human/Droid)
+    /// Friends of this character (across Human/Droid)
     async fn friends(&self, ctx: &Context<'_>) -> Vec<Character> {
         resolve_friends(ctx.data_unchecked::<Store>(), &self.0.friend_ids)
     }
 
-    /// 出现过的剧集
+    /// Episodes this character appears in
     async fn appears_in(&self) -> &[Episode] {
         &self.0.appears_in
     }
 
-    /// 主要功能(Droid 特有字段)
+    /// Primary function (Droid-specific field)
     async fn primary_function(&self) -> Option<&str> {
         self.0.primary_function.as_deref()
     }
 }
 
-/// GraphQL interface:`interface Character { id name friends appearsIn }`。
+/// GraphQL interface: `interface Character { id name friends appearsIn }`.
 ///
-/// async-graphql 用 enum 建模 interface:变体 = 实现者;
-/// `field(...)` 声明公共字段,要求每个变体类型都有**签名完全一致**的 resolver。
-/// 查询里可用内联片段(`... on Human`)访问具体类型的专属字段。
+/// async-graphql models interfaces as enums: variants = implementors;
+/// `field(...)` declares the shared fields and requires every variant type to
+/// have a resolver with an **exactly matching signature**.
+/// Queries can use inline fragments (`... on Human`) to access
+/// implementor-specific fields.
 #[derive(Interface)]
 #[graphql(
-    field(name = "id", ty = "ID", desc = "角色的唯一 ID"),
-    field(name = "name", ty = "&str", desc = "角色名字"),
-    field(name = "friends", ty = "Vec<Character>", desc = "该角色的朋友们"),
-    field(name = "appears_in", ty = "&[Episode]", desc = "出现过的剧集")
+    field(name = "id", ty = "ID", desc = "Unique ID of the character"),
+    field(name = "name", ty = "&str", desc = "Name of the character"),
+    field(
+        name = "friends",
+        ty = "Vec<Character>",
+        desc = "Friends of this character"
+    ),
+    field(
+        name = "appears_in",
+        ty = "&[Episode]",
+        desc = "Episodes this character appears in"
+    )
 )]
 pub enum Character {
     Human(Human),
@@ -114,9 +134,9 @@ impl From<CharacterRecord> for Character {
     }
 }
 
-/// 关联解析:按外键批量查 Store。
-/// 注意这里每个 friend 单独查一次 —— 教科书式的 N+1 形态,
-/// Phase 4 会用 async-graphql 的 DataLoader 优化它。
+/// Association resolution: look up the Store by foreign key.
+/// Note that each friend is looked up individually — the textbook N+1 shape.
+/// Phase 4 will optimize this with async-graphql's DataLoader.
 fn resolve_friends(store: &Store, ids: &[String]) -> Vec<Character> {
     ids.iter()
         .filter_map(|id| store.character(id))
@@ -124,21 +144,24 @@ fn resolve_friends(store: &Store, ids: &[String]) -> Vec<Character> {
         .collect()
 }
 
-/// 查询根:`type Query` 的每个字段在这里定义。
+/// Query root: every field of `type Query` is defined here.
 pub struct QueryRoot;
 
 #[Object]
 impl QueryRoot {
-    /// 某部剧集的主角:EMPIRE → Luke,省略或其它 → R2-D2(GraphQL 规范示例的约定)
+    /// The hero of an episode: EMPIRE → Luke, omitted or anything else → R2-D2
+    /// (the GraphQL spec example's convention)
     async fn hero(
         &self,
         ctx: &Context<'_>,
-        #[graphql(desc = "省略时返回全传主角 R2-D2")] episode: Option<Episode>,
+        #[graphql(desc = "When omitted, returns R2-D2, the hero of the saga")] episode: Option<
+            Episode,
+        >,
     ) -> Character {
         ctx.data_unchecked::<Store>().hero(episode).into()
     }
 
-    /// 按 ID 查人类
+    /// Look up a human by ID
     async fn human(&self, ctx: &Context<'_>, id: ID) -> Option<Human> {
         ctx.data_unchecked::<Store>()
             .human(id.as_str())
@@ -146,7 +169,7 @@ impl QueryRoot {
             .map(Human)
     }
 
-    /// 按 ID 查机器人
+    /// Look up a droid by ID
     async fn droid(&self, ctx: &Context<'_>, id: ID) -> Option<Droid> {
         ctx.data_unchecked::<Store>()
             .droid(id.as_str())
@@ -154,7 +177,7 @@ impl QueryRoot {
             .map(Droid)
     }
 
-    /// 全部角色(按 ID 排序)
+    /// All characters (sorted by ID)
     async fn characters(&self, ctx: &Context<'_>) -> Vec<Character> {
         ctx.data_unchecked::<Store>()
             .all_characters()
@@ -171,11 +194,11 @@ mod tests {
 
     fn schema() -> StarWarsSchema {
         let store =
-            Store::load(concat!(env!("CARGO_MANIFEST_DIR"), "/data")).expect("加载种子数据");
+            Store::load(concat!(env!("CARGO_MANIFEST_DIR"), "/data")).expect("load seed data");
         build_schema(store)
     }
 
-    /// hero 查询 + 内联片段:验证 interface 按具体类型分发
+    /// hero query + inline fragment: verifies interface dispatch by concrete type
     #[tokio::test]
     async fn hero_query_resolves_interface() {
         let resp = schema()
@@ -194,7 +217,7 @@ mod tests {
         );
     }
 
-    /// friends 关联:验证 resolver 从 Store 解析外键
+    /// friends association: verifies the resolver joins foreign keys via the Store
     #[tokio::test]
     async fn friends_are_resolved_from_store() {
         let resp = schema()
@@ -212,7 +235,7 @@ mod tests {
         assert_eq!(names, vec!["Luke Skywalker", "Han Solo", "Leia Organa"]);
     }
 
-    /// 可空字段与不存在的 ID
+    /// Nullable fields and missing IDs
     #[tokio::test]
     async fn lookup_by_id_handles_missing() {
         let resp = schema()

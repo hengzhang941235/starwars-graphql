@@ -3,8 +3,8 @@ name = "starwars-graphql"
 version = "0.1.0"
 edition = "2024"
 
-# 版本刻意对齐 FastFusion(railgun/Cargo.toml):
-#   async-graphql 7.2.1 / async-graphql-axum 7.2.1 / axum 0.8.6 / tokio 1.x(full)
+# Versions deliberately aligned with FastFusion (railgun/Cargo.toml):
+#   async-graphql 7.2.1 / async-graphql-axum 7.2.1 / axum 0.8.6 / tokio 1.x (full)
 [dependencies]
 anyhow = "1"
 async-graphql = "7.2"

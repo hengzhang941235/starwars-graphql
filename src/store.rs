@@ -1,8 +1,10 @@
-//! 内存数据存储:启动时从 JSON 文件加载,建 HashMap 索引。
+//! In-memory data store: loaded from JSON files at startup, indexed by HashMap.
 //!
-//! - Phase 2 计划:把 JSON 换成 parquet(arrow/parquet crate),本模块的对外方法签名不变。
-//! - 在 FastFusion 中的对应物:极简版的「session 数据上下文」——
-//!   resolver 通过 `ctx.data::<Store>()` 拿到它,就像 fusion-graphql 从 FFSessionContext 取数据。
+//! - Phase 2 plan: swap JSON for parquet (arrow/parquet crates) while keeping
+//!   this module's public method signatures unchanged.
+//! - FastFusion counterpart: a minimal version of the "per-session data
+//!   context" — resolvers grab it via `ctx.data::<Store>()`, just like
+//!   fusion-graphql pulls data from FFSessionContext.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -17,7 +19,7 @@ pub struct Store {
 }
 
 impl Store {
-    /// 从 `data_dir` 读取 humans.json / droids.json。
+    /// Read humans.json / droids.json from `data_dir`.
     pub fn load(data_dir: impl AsRef<Path>) -> Result<Self> {
         let dir = data_dir.as_ref();
         let humans: Vec<HumanRecord> = read_json(&dir.join("humans.json"))?;
@@ -36,7 +38,7 @@ impl Store {
         self.droids.get(id)
     }
 
-    /// 跨两张"表"按 ID 查找 —— friends 关联解析用。
+    /// Look up by ID across both "tables" — used by friends resolution.
     pub fn character(&self, id: &str) -> Option<CharacterRecord> {
         self.humans
             .get(id)
@@ -45,16 +47,17 @@ impl Store {
             .or_else(|| self.droids.get(id).cloned().map(CharacterRecord::Droid))
     }
 
-    /// GraphQL 规范的经典约定:EMPIRE 的主角是 Luke(1000),其它情况是 R2-D2(2001)。
+    /// Classic GraphQL-spec convention: the hero of EMPIRE is Luke (1000),
+    /// otherwise R2-D2 (2001).
     pub fn hero(&self, episode: Option<Episode>) -> CharacterRecord {
         match episode {
             Some(Episode::Empire) => self.character("1000"),
             _ => self.character("2001"),
         }
-        .expect("种子数据必须包含 1000(Luke)与 2001(R2-D2)")
+        .expect("seed data must contain 1000 (Luke) and 2001 (R2-D2)")
     }
 
-    /// 全部角色,按 ID 排序保证输出稳定。
+    /// All characters, sorted by ID for stable output.
     pub fn all_characters(&self) -> Vec<CharacterRecord> {
         let mut all: Vec<CharacterRecord> = self
             .humans
@@ -69,9 +72,9 @@ impl Store {
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("读取 {} 失败", path.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("解析 {} 失败", path.display()))
+    let text = std::fs::read_to_string(path)
+        .with_context(|| format!("failed to read {}", path.display()))?;
+    serde_json::from_str(&text).with_context(|| format!("failed to parse {}", path.display()))
 }
 
 #[cfg(test)]
@@ -79,7 +82,7 @@ mod tests {
     use super::*;
 
     fn store() -> Store {
-        Store::load(concat!(env!("CARGO_MANIFEST_DIR"), "/data")).expect("加载种子数据")
+        Store::load(concat!(env!("CARGO_MANIFEST_DIR"), "/data")).expect("load seed data")
     }
 
     #[test]
